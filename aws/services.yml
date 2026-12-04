@@ -1,0 +1,283 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: Task definitions y servicios ECS Fargate para las cuatro APIs.
+
+Parameters:
+  ProjectName:
+    Type: String
+    Default: microservicios
+    AllowedPattern: "[a-zA-Z0-9-]+"
+  UsersImage:
+    Type: String
+  AuthImage:
+    Type: String
+  OrdersImage:
+    Type: String
+  ProductsImage:
+    Type: String
+
+Resources:
+  UsersTaskDefinition:
+    Type: AWS::ECS::TaskDefinition
+    Properties:
+      Family: !Sub "${ProjectName}-users-api"
+      Cpu: "256"
+      Memory: "512"
+      NetworkMode: awsvpc
+      RequiresCompatibilities:
+        - FARGATE
+      ExecutionRoleArn:
+        Fn::ImportValue: !Sub "${ProjectName}-infra-TaskExecutionRoleArn"
+      TaskRoleArn:
+        Fn::ImportValue: !Sub "${ProjectName}-infra-UsersTaskRoleArn"
+      ContainerDefinitions:
+        - Name: users-api
+          Image: !Ref UsersImage
+          Essential: true
+          PortMappings:
+            - ContainerPort: 8000
+              Protocol: tcp
+          Environment:
+            - Name: DB_BACKEND
+              Value: dynamodb
+            - Name: DYNAMODB_TABLE
+              Value: !Sub "${ProjectName}-users-table"
+            - Name: AWS_REGION
+              Value: !Ref AWS::Region
+          LogConfiguration:
+            LogDriver: awslogs
+            Options:
+              awslogs-group:
+                Fn::ImportValue: !Sub "${ProjectName}-infra-UsersLogGroupName"
+              awslogs-region: !Ref AWS::Region
+              awslogs-stream-prefix: ecs
+
+  AuthTaskDefinition:
+    Type: AWS::ECS::TaskDefinition
+    Properties:
+      Family: !Sub "${ProjectName}-auth-api"
+      Cpu: "256"
+      Memory: "512"
+      NetworkMode: awsvpc
+      RequiresCompatibilities:
+        - FARGATE
+      ExecutionRoleArn:
+        Fn::ImportValue: !Sub "${ProjectName}-infra-TaskExecutionRoleArn"
+      TaskRoleArn:
+        Fn::ImportValue: !Sub "${ProjectName}-infra-AuthTaskRoleArn"
+      ContainerDefinitions:
+        - Name: auth-api
+          Image: !Ref AuthImage
+          Essential: true
+          PortMappings:
+            - ContainerPort: 8001
+              Protocol: tcp
+          Environment:
+            - Name: DB_BACKEND
+              Value: dynamodb
+            - Name: DYNAMODB_TABLE
+              Value: !Sub "${ProjectName}-auth-table"
+            - Name: AWS_REGION
+              Value: !Ref AWS::Region
+          Secrets:
+            - Name: AUTH_BOOTSTRAP_EMAIL
+              ValueFrom:
+                Fn::Sub:
+                  - "${SecretArn}:email::"
+                  - SecretArn:
+                      Fn::ImportValue: !Sub "${ProjectName}-infra-AuthSecretArn"
+            - Name: AUTH_BOOTSTRAP_PASSWORD
+              ValueFrom:
+                Fn::Sub:
+                  - "${SecretArn}:password::"
+                  - SecretArn:
+                      Fn::ImportValue: !Sub "${ProjectName}-infra-AuthSecretArn"
+          LogConfiguration:
+            LogDriver: awslogs
+            Options:
+              awslogs-group:
+                Fn::ImportValue: !Sub "${ProjectName}-infra-AuthLogGroupName"
+              awslogs-region: !Ref AWS::Region
+              awslogs-stream-prefix: ecs
+
+  OrdersTaskDefinition:
+    Type: AWS::ECS::TaskDefinition
+    Properties:
+      Family: !Sub "${ProjectName}-orders-api"
+      Cpu: "256"
+      Memory: "512"
+      NetworkMode: awsvpc
+      RequiresCompatibilities:
+        - FARGATE
+      ExecutionRoleArn:
+        Fn::ImportValue: !Sub "${ProjectName}-infra-TaskExecutionRoleArn"
+      TaskRoleArn:
+        Fn::ImportValue: !Sub "${ProjectName}-infra-OrdersTaskRoleArn"
+      ContainerDefinitions:
+        - Name: orders-api
+          Image: !Ref OrdersImage
+          Essential: true
+          PortMappings:
+            - ContainerPort: 8002
+              Protocol: tcp
+          Environment:
+            - Name: DB_BACKEND
+              Value: dynamodb
+            - Name: DYNAMODB_TABLE
+              Value: !Sub "${ProjectName}-orders-table"
+            - Name: AWS_REGION
+              Value: !Ref AWS::Region
+          LogConfiguration:
+            LogDriver: awslogs
+            Options:
+              awslogs-group:
+                Fn::ImportValue: !Sub "${ProjectName}-infra-OrdersLogGroupName"
+              awslogs-region: !Ref AWS::Region
+              awslogs-stream-prefix: ecs
+
+  ProductsTaskDefinition:
+    Type: AWS::ECS::TaskDefinition
+    Properties:
+      Family: !Sub "${ProjectName}-products-api"
+      Cpu: "256"
+      Memory: "512"
+      NetworkMode: awsvpc
+      RequiresCompatibilities:
+        - FARGATE
+      ExecutionRoleArn:
+        Fn::ImportValue: !Sub "${ProjectName}-infra-TaskExecutionRoleArn"
+      TaskRoleArn:
+        Fn::ImportValue: !Sub "${ProjectName}-infra-ProductsTaskRoleArn"
+      ContainerDefinitions:
+        - Name: products-api
+          Image: !Ref ProductsImage
+          Essential: true
+          PortMappings:
+            - ContainerPort: 8003
+              Protocol: tcp
+          Environment:
+            - Name: DB_BACKEND
+              Value: dynamodb
+            - Name: DYNAMODB_TABLE
+              Value: !Sub "${ProjectName}-products-table"
+            - Name: AWS_REGION
+              Value: !Ref AWS::Region
+          LogConfiguration:
+            LogDriver: awslogs
+            Options:
+              awslogs-group:
+                Fn::ImportValue: !Sub "${ProjectName}-infra-ProductsLogGroupName"
+              awslogs-region: !Ref AWS::Region
+              awslogs-stream-prefix: ecs
+
+  UsersService:
+    Type: AWS::ECS::Service
+    DependsOn:
+      - UsersTaskDefinition
+    Properties:
+      ServiceName: !Sub "${ProjectName}-users-api"
+      Cluster:
+        Fn::ImportValue: !Sub "${ProjectName}-infra-ECSClusterName"
+      TaskDefinition: !Ref UsersTaskDefinition
+      DesiredCount: 1
+      LaunchType: FARGATE
+      PlatformVersion: LATEST
+      DeploymentConfiguration:
+        DeploymentCircuitBreaker:
+          Enable: true
+          Rollback: true
+      NetworkConfiguration:
+        AwsvpcConfiguration:
+          AssignPublicIp: ENABLED
+          SecurityGroups:
+            - Fn::ImportValue: !Sub "${ProjectName}-infra-TaskSecurityGroupId"
+          Subnets:
+            - Fn::ImportValue: !Sub "${ProjectName}-infra-PublicSubnetAId"
+            - Fn::ImportValue: !Sub "${ProjectName}-infra-PublicSubnetBId"
+
+  AuthService:
+    Type: AWS::ECS::Service
+    DependsOn:
+      - AuthTaskDefinition
+    Properties:
+      ServiceName: !Sub "${ProjectName}-auth-api"
+      Cluster:
+        Fn::ImportValue: !Sub "${ProjectName}-infra-ECSClusterName"
+      TaskDefinition: !Ref AuthTaskDefinition
+      DesiredCount: 1
+      LaunchType: FARGATE
+      PlatformVersion: LATEST
+      DeploymentConfiguration:
+        DeploymentCircuitBreaker:
+          Enable: true
+          Rollback: true
+      NetworkConfiguration:
+        AwsvpcConfiguration:
+          AssignPublicIp: ENABLED
+          SecurityGroups:
+            - Fn::ImportValue: !Sub "${ProjectName}-infra-TaskSecurityGroupId"
+          Subnets:
+            - Fn::ImportValue: !Sub "${ProjectName}-infra-PublicSubnetAId"
+            - Fn::ImportValue: !Sub "${ProjectName}-infra-PublicSubnetBId"
+
+  OrdersService:
+    Type: AWS::ECS::Service
+    DependsOn:
+      - OrdersTaskDefinition
+    Properties:
+      ServiceName: !Sub "${ProjectName}-orders-api"
+      Cluster:
+        Fn::ImportValue: !Sub "${ProjectName}-infra-ECSClusterName"
+      TaskDefinition: !Ref OrdersTaskDefinition
+      DesiredCount: 1
+      LaunchType: FARGATE
+      PlatformVersion: LATEST
+      DeploymentConfiguration:
+        DeploymentCircuitBreaker:
+          Enable: true
+          Rollback: true
+      NetworkConfiguration:
+        AwsvpcConfiguration:
+          AssignPublicIp: ENABLED
+          SecurityGroups:
+            - Fn::ImportValue: !Sub "${ProjectName}-infra-TaskSecurityGroupId"
+          Subnets:
+            - Fn::ImportValue: !Sub "${ProjectName}-infra-PublicSubnetAId"
+            - Fn::ImportValue: !Sub "${ProjectName}-infra-PublicSubnetBId"
+
+  ProductsService:
+    Type: AWS::ECS::Service
+    DependsOn:
+      - ProductsTaskDefinition
+    Properties:
+      ServiceName: !Sub "${ProjectName}-products-api"
+      Cluster:
+        Fn::ImportValue: !Sub "${ProjectName}-infra-ECSClusterName"
+      TaskDefinition: !Ref ProductsTaskDefinition
+      DesiredCount: 1
+      LaunchType: FARGATE
+      PlatformVersion: LATEST
+      DeploymentConfiguration:
+        DeploymentCircuitBreaker:
+          Enable: true
+          Rollback: true
+      NetworkConfiguration:
+        AwsvpcConfiguration:
+          AssignPublicIp: ENABLED
+          SecurityGroups:
+            - Fn::ImportValue: !Sub "${ProjectName}-infra-TaskSecurityGroupId"
+          Subnets:
+            - Fn::ImportValue: !Sub "${ProjectName}-infra-PublicSubnetAId"
+            - Fn::ImportValue: !Sub "${ProjectName}-infra-PublicSubnetBId"
+
+Outputs:
+  ClusterName:
+    Value:
+      Fn::ImportValue: !Sub "${ProjectName}-infra-ECSClusterName"
+  UsersServiceName:
+    Value: !Ref UsersService
+  AuthServiceName:
+    Value: !Ref AuthService
+  OrdersServiceName:
+    Value: !Ref OrdersService
+  ProductsServiceName:
+    Value: !Ref ProductsService
